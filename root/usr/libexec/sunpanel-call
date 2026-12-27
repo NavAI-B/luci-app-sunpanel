@@ -11,7 +11,7 @@
 
 import { readfile, popen, lsdir, stat, mkdir, open, unlink } from 'fs';
 
-const PLUGIN_VERSION = '1.1.0';
+const PLUGIN_VERSION = '1.1.1';
 const GITHUB_API = 'https://api.github.com/repos/hslr-s/sun-panel/releases?per_page=100';
 const SHARE = '/usr/share/sunpanel';
 const CONF_FILE = '/etc/sunpanel.conf';
@@ -215,14 +215,24 @@ function act_check_update() {
 		err('GitHub API returned unexpected payload');
 
 	let arch = goarch();
-	let stable = null, beta = null;
 	let stable_list = [], beta_list = [];
 	let suffix = '_linux_' + arch + '.tar.gz';
 	for (let i = 0; i < length(rels); i++) {
 		let r = rels[i];
+		// Release metadata, not the Git tag naming convention, is authoritative.
+		// Upstream may name a Release differently from its tag (for example
+		// tag v2.0.2-beta.5 ships Release title/asset v2.0.2-beta261118).
+		if (r.draft == true)
+			continue;
 		let tag = r.tag_name;
-		// match by pattern, not exact tag: upstream renamed tags
-		// (release v2.0.2-beta.5 ships assets named ...beta261118...)
+		if (type(tag) != 'string' || tag == '')
+			continue;
+		let title = (type(r.name) == 'string') ? trim(r.name) : '';
+		let version = (title != '') ? title : tag;
+		// update.sh uses this as a local directory/state name; Release titles
+		// are arbitrary text, so refuse path-like values.
+		if (index(version, '/') >= 0 || index(version, '..') >= 0 || index(version, '\\') >= 0)
+			continue;
 		let asset = null;
 		for (let j = 0; j < length(r.assets); j++) {
 			let n = lc(r.assets[j].name);
@@ -234,43 +244,44 @@ function act_check_update() {
 		if (asset == null)
 			continue;
 		let e = {
+			id: r.id,
 			tag: tag,
-			name: (r.name != null && r.name != '') ? r.name : tag,
+			version: version,
+			name: version,
 			prerelease: (r.prerelease == true),
-			date: r.published_at,
+			date: (type(r.published_at) == 'string' && r.published_at != '') ? r.published_at : r.created_at,
 			url: asset.browser_download_url,
+			asset: asset.name,
 			size: asset.size,
 			sha256: null
 		};
 		if (type(asset.digest) == 'string' && index(asset.digest, 'sha256:') == 0)
 			e.sha256 = substr(asset.digest, 7);
-		// channel = major version line of the release itself (name first,
-		// tag as fallback): v2.* -> V2 list, everything else -> V1 list
-		let isV2 = (substr(lc(e.name), 0, 3) == 'v2.') || (substr(lc(tag), 0, 3) == 'v2.');
-		if (isV2) {
-			if (beta == null)
-				beta = e;
+		// Channels follow GitHub's own prerelease flag, exactly as shown on
+		// the Releases page. A non-prerelease v2 Release is Stable.
+		if (e.prerelease) {
 			if (length(beta_list) < 30)
 				push(beta_list, e);
-		}
-		else if (!e.prerelease) {
-			if (stable == null)
-				stable = e;
+		} else {
 			if (length(stable_list) < 30)
 				push(stable_list, e);
 		}
 	}
+	let stable = (length(stable_list) > 0) ? stable_list[0] : null;
+	let beta = (length(beta_list) > 0) ? beta_list[0] : null;
 	rj({ ok: true, current: installed_version(), arch: arch, stable: stable, beta: beta,
 		stable_list: stable_list, beta_list: beta_list });
 }
 
 function act_update_start() {
-	let tag = ARGV[1], url = ARGV[2], sha = ARGV[3];
-	if (tag == null || url == null)
-		err('missing tag/url');
+	let ver = ARGV[1], url = ARGV[2], sha = ARGV[3];
+	if (ver == null || url == null)
+		err('missing release version/url');
+	if (ver == '' || index(ver, '/') >= 0 || index(ver, '..') >= 0 || index(ver, '\\') >= 0)
+		err('bad release version');
 	mkdir_p(state_dir());
 	sh_bg(sprintf('sh %s/update.sh download-install %s %s %s',
-		SHARE, sq(tag), sq(url), (sha == null) ? '-' : sq(sha)));
+		SHARE, sq(ver), sq(url), (sha == null) ? '-' : sq(sha)));
 	rj({ ok: true, started: true });
 }
 

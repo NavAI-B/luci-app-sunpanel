@@ -263,8 +263,8 @@ return view.extend({
 		var mirrorInput = textInput(info.mirror || '', _('Empty for direct connection, e.g. https://ghfast.top'));
 		var proxyInput = textInput(info.proxy || '', _('Empty to disable, e.g. http://127.0.0.1:7890'));
 		var chSel = E('select', { 'class': 'cbi-input-select', 'style': 'width:auto' }, [
-			E('option', { 'value': 'stable', 'selected': (channel(info) == 'stable') ? 'selected' : null }, [ 'V1' ]),
-			E('option', { 'value': 'beta', 'selected': (channel(info) == 'beta') ? 'selected' : null }, [ 'V2' ])
+			E('option', { 'value': 'stable', 'selected': (channel(info) == 'stable') ? 'selected' : null }, [ _('Stable') ]),
+			E('option', { 'value': 'beta', 'selected': (channel(info) == 'beta') ? 'selected' : null }, [ _('Beta') ])
 		]);
 
 		var relSpan = E('span', { 'style': 'margin-left:.5em' }, [ '' ]);
@@ -328,7 +328,7 @@ return view.extend({
 				var list2 = chk2 ? ((channel(self._info) == 'stable') ? (chk2.stable_list || []) : (chk2.beta_list || [])) : [];
 				var e = list2[idx];
 				if (e)
-					self.confirmInstall(e.name || e.tag, e.tag, e.url, e.sha256);
+					self.confirmInstall(e.name || e.version || e.tag, e.version || e.tag, e.url, e.sha256);
 			})
 		}, [ self._jobActive ? _('Updating…') : _('Update version') ]);
 		if (self._jobActive || !self._lastCheck)
@@ -351,7 +351,9 @@ return view.extend({
 			if (list.length > 0) {
 				var all = (chk.stable_list || []).concat(chk.beta_list || []);
 				for (var k = 0; k < all.length; k++) {
-					if (all[k].tag == info.installed_version) {
+					// New installs stamp the GitHub Release identity. Tag is
+					// accepted only as a legacy stamp from pre-release-model installs.
+					if (all[k].version == info.installed_version || all[k].tag == info.installed_version) {
 						instText = all[k].name || all[k].tag;
 						break;
 					}
@@ -410,7 +412,7 @@ return view.extend({
 		});
 	},
 
-	confirmInstall: function(label, tag, url, sha) {
+	confirmInstall: function(label, version, url, sha) {
 		var self = this;
 		ui.showModal(_('Install Sun-Panel %s').format(label), [
 			E('p', {}, [ _('The current version is backed up automatically; the updater rolls back if the new version fails to start.') ]),
@@ -422,17 +424,17 @@ return view.extend({
 					'class': 'btn cbi-button cbi-button-important',
 					'click': ui.createHandlerFn(self, function() {
 						ui.hideModal();
-						return self.startUpdate(tag, url, sha);
+						return self.startUpdate(version, url, sha);
 					})
 				}, [ _('Install') ])
 			])
 		]);
 	},
 
-	startUpdate: function(tag, url, sha) {
+	startUpdate: function(version, url, sha) {
 		var self = this;
 		self._jobActive = true;
-		return disp('update-start', [ tag, url, sha || '-' ]).then(function() {
+		return disp('update-start', [ version, url, sha || '-' ]).then(function() {
 			self.renderVersionTab(self._versionBox, self._info);
 		}).catch(function(e) {
 			self._jobActive = false;

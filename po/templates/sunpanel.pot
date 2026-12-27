@@ -59,6 +59,15 @@ msgstr ""
 msgid "Empty for local /var/run/docker.sock, e.g. tcp://192.168.2.9:2375"
 msgstr ""
 
+msgid "Settings saved"
+msgstr ""
+
+msgid "Operation failed: %s"
+msgstr ""
+
+msgid "Save settings"
+msgstr ""
+
 msgid "Enable service"
 msgstr ""
 
@@ -77,22 +86,19 @@ msgstr ""
 msgid "Docker host"
 msgstr ""
 
-msgid "Save settings"
-msgstr ""
-
 msgid "Failed to load settings: %s"
-msgstr ""
-
-msgid "Settings saved"
-msgstr ""
-
-msgid "Operation failed: %s"
 msgstr ""
 
 msgid "Empty for direct connection, e.g. https://ghfast.top"
 msgstr ""
 
 msgid "Empty to disable, e.g. http://127.0.0.1:7890"
+msgstr ""
+
+msgid "Stable"
+msgstr ""
+
+msgid "Beta"
 msgstr ""
 
 msgid "Updating…"
