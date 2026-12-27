@@ -30,7 +30,9 @@ state_log() {
 
 health_ok() {
 	local port="$1" i
-	for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+	# A restored release can need longer than 24s to reopen its data stores on
+	# the router.  Allow up to ~90s before declaring it unhealthy.
+	for i in $(seq 1 30); do
 		sleep 2
 		# v2 gates its index route on browser-ish headers; favicon is UA-agnostic
 		if curl -fs -m 3 -A "Mozilla/5.0" -H "Accept: text/html" "http://127.0.0.1:$port/" >/dev/null 2>&1; then
@@ -75,10 +77,22 @@ do_install() {
 	/etc/init.d/sunpanel stop >/dev/null 2>&1
 	sleep 1
 
-	if [ -x "$app/sun-panel" ] && [ -n "$oldver" ]; then
+	# Keep an independent rollback copy until the new release has passed its
+	# health check.  Moving the running files here made rollback depend on a
+	# single destructive rename; copy and verify the snapshot instead.
+	if [ -x "$app/sun-panel" ] && [ -d "$app/web" ] && [ -n "$oldver" ]; then
 		mkdir -p "$rel/$oldver"
 		rm -rf "$rel/$oldver"
-		mv "$app/sun-panel" "$app/web" "$rel/$oldver/" 2>/dev/null
+		mkdir -p "$rel/$oldver"
+		if ! cp -a "$app/sun-panel" "$rel/$oldver/sun-panel" ||
+		   ! cp -a "$app/web" "$rel/$oldver/web" ||
+		   [ ! -x "$rel/$oldver/sun-panel" ] || [ ! -d "$rel/$oldver/web" ]; then
+			state_set phase failed
+			state_set message "rollback snapshot failed; current release left untouched"
+			state_log "cannot snapshot current release, aborting before switch"
+			/etc/init.d/sunpanel start >/dev/null 2>&1
+			exit 1
+		fi
 	fi
 
 	mv "$bin" "$app/sun-panel"
@@ -116,13 +130,29 @@ do_install() {
 	/etc/init.d/sunpanel stop >/dev/null 2>&1
 	rm -f "$app/sun-panel"
 	rm -rf "$app/web"
-	if [ -n "$oldver" ] && [ -d "$rel/$oldver" ]; then
-		mv "$rel/$oldver/sun-panel" "$rel/$oldver/web" "$app/" 2>/dev/null
+	if [ -n "$oldver" ] && [ -x "$rel/$oldver/sun-panel" ] && [ -d "$rel/$oldver/web" ]; then
+		cp -a "$rel/$oldver/sun-panel" "$app/sun-panel" &&
+		cp -a "$rel/$oldver/web" "$app/web" || {
+			state_set phase failed; state_set ok 0
+			state_set message "new version unhealthy and rollback copy failed"
+			state_log "rollback restore failed"; exit 1
+		}
+		echo "$oldver" > "$app/version"
+		/etc/init.d/sunpanel start >/dev/null 2>&1
+		if health_ok "$(sp_port)"; then
+			state_set phase failed; state_set ok 0; state_set version "$oldver"
+			state_set message "new version unhealthy; rolled back to $oldver, service healthy"
+			state_log "rolled back to $oldver, service healthy"
+		else
+			state_set phase failed; state_set ok 0; state_set version "$oldver"
+			state_set message "rollback restored files but service is unhealthy"
+			state_log "rollback health check failed"
+		fi
+	else
+		state_set phase failed; state_set ok 0
+		state_set message "new version unhealthy and rollback snapshot missing"
+		state_log "rollback snapshot missing"
 	fi
-	/etc/init.d/sunpanel start >/dev/null 2>&1
-	state_set phase failed; state_set ok 0
-	state_set message "new version unhealthy, rolled back to ${oldver:-none}"
-	state_log "rolled back"
 	exit 1
 }
 
