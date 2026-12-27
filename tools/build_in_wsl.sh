@@ -6,10 +6,16 @@ cd /root/sdkbuild
 echo "===== [1/7] verify SDK ====="
 echo '35d58625b40db405696f855072b1948c05d661ac1016117388b304050c901e66  sdk.tar.zst' | sha256sum -c -
 
-echo "===== [2/7] unpack ====="
-rm -rf sdk
-tar --zstd -xf sdk.tar.zst
-mv immortalwrt-sdk-* sdk
+echo "===== [2/7] unpack/reuse ====="
+# SDK lives on WSL native ext4. Reuse it for normal rebuilds; only --clean-sdk
+# forces a cold unpack. This keeps downloaded sources and dependency objects.
+if [ "${1:-}" = "--clean-sdk" ] || [ ! -x sdk/staging_dir/host/bin/apk ]; then
+  rm -rf sdk
+  tar --zstd -xf sdk.tar.zst
+  mv immortalwrt-sdk-* sdk
+else
+  echo "reusing existing SDK (pass --clean-sdk for a cold rebuild)"
+fi
 cd sdk
 
 echo "===== [3/7] apk signing key pair (persisted OUTSIDE the sdk dir so it survives re-extraction) ====="
